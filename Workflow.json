@@ -1,0 +1,343 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -368,
+        0
+      ],
+      "id": "a9a10e4d-fa28-40b3-bf0c-098686501778",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/home/node/.n8n-files/phishing_email.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -128,
+        16
+      ],
+      "id": "bdb6dcf8-cb57-4971-95c3-15ecad253597",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Get the current item being processed directly\nconst item = $json;\n\n// Extract columns based on your specific dataset schema\nconst bodyText = item.text_combined || '';\nconst emailLabel = item.label !== undefined ? item.label : 'Unknown';\n\n// Regex pattern to find URLs\nconst urlPattern = /https?:\\/\\/[^\\s<>\"]+|www\\.[^\\s<>\"]+/g;\nconst extractedUrls = bodyText.match(urlPattern) || [];\n\n// Clean up trailing punctuation\nconst cleanedUrls = extractedUrls.map(url => url.replace(/[.,;:()\\[\\]{}]+$/, ''));\nconst uniqueUrls = [...new Set(cleanedUrls)];\n\n// Return the final formatted object for the LLM pipeline\nreturn {\n  json: {\n    sender: \"Unknown\",     \n    subject: \"No Subject\", \n    body: bodyText,\n    label: emailLabel,\n    extracted_urls: uniqueUrls,\n    ioc_count: uniqueUrls.length\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        32
+      ],
+      "id": "e49f973a-0d77-41b2-82ff-d93b243a4ba6",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxRowCount": 10
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        96,
+        16
+      ],
+      "id": "4e391510-4585-463c-9e5a-60b84c36dc80",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze this email for phishing indicators:\nSender: {{ $json.sender }}\nSubject: {{ $json.subject }}\nBody: {{ $json.body.substring(0, 1500) }}\nExtracted URLs: {{ $json.extracted_urls.join(', ') }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a senior SOC analyst. Focus strictly on cybersecurity threat assessment. Do not add fluff, pleasantries, or preamble. Always return output in this exact format: ASSESSMENT: <2-3 sentence analysis of why this email is or is not a threat> TACTICS: <comma-separated list of social engineering tactics detected, or NONE> RISK: <exactly one word: Low, Medium, or High>"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        560,
+        32
+      ],
+      "id": "09be50c6-f2bf-49f5-a4a7-15b4d06f4cec",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// 1. Grab the raw text response from the LLM\nconst llmResponse = $json.output || $json.text || $json.message || \"\";\n\n// 2. Extract the specific sections using Regex\nconst assessmentMatch = llmResponse.match(/ASSESSMENT:\\s*(.*)/i);\nconst tacticsMatch = llmResponse.match(/TACTICS:\\s*(.*)/i);\nconst riskMatch = llmResponse.match(/RISK:\\s*(.*)/i);\n\n// 3. Reach back to the first Code node to get the original email data\n// NOTE: If you renamed your first code node, change 'Code in JavaScript' to match it perfectly!\nconst originalData = $('Code in JavaScript').item.json;\n\n// 4. Return the beautifully structured data ready for Airtable\nreturn {\n  json: {\n    sender: originalData.sender || \"Unknown\",\n    subject: originalData.subject || \"No Subject\",\n    // We join the URLs with a newline so they look clean in Airtable\n    extracted_urls: originalData.extracted_urls ? originalData.extracted_urls.join('\\n') : \"None\",\n    ioc_count: originalData.ioc_count || 0,\n    llm_assessment: assessmentMatch ? assessmentMatch[1].trim() : \"Unable to parse assessment\",\n    llm_tactics: tacticsMatch ? tacticsMatch[1].trim() : \"None\",\n    risk_score: riskMatch ? riskMatch[1].trim() : \"Medium\" // Default to Medium if parsing fails\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        32
+      ],
+      "id": "09aadc67-5546-4fcb-83df-a0fa6b385c86",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "llama-3.1-8b-instant",
+          "mode": "list",
+          "cachedResultName": "llama-3.1-8b-instant"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        912,
+        240
+      ],
+      "id": "942a0cd7-d2ba-4cc4-831c-0ab9e122352e",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "8nQdy4VKwZKY3vVr",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appvmsgbh5xLc2uzJ",
+          "mode": "list",
+          "cachedResultName": "Phishing SOC",
+          "cachedResultUrl": "https://airtable.com/appvmsgbh5xLc2uzJ"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblECTnr0Rm9XYDnp",
+          "mode": "list",
+          "cachedResultName": "Incidents",
+          "cachedResultUrl": "https://airtable.com/appvmsgbh5xLc2uzJ/tblECTnr0Rm9XYDnp"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Sender": "={{ $json.sender }}",
+            "Subject": "={{ $json.subject }}",
+            "Extracted URLs": "={{ $json.extracted_urls }}",
+            "LLM Assessment": "={{ $json.llm_assessment }}",
+            "Risk Score": "={{ $json.risk_score }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Incident ID",
+              "displayName": "Incident ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "Sender",
+              "displayName": "Sender",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Subject",
+              "displayName": "Subject",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Extracted URLs",
+              "displayName": "Extracted URLs",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "LLM Assessment",
+              "displayName": "LLM Assessment",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Risk Score",
+              "displayName": "Risk Score",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Low",
+                  "value": "Low"
+                },
+                {
+                  "name": "Medium",
+                  "value": "Medium"
+                },
+                {
+                  "name": "High",
+                  "value": "High"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        32
+      ],
+      "id": "513be423-5746-4876-ae54-a783e1f9fb3c",
+      "name": "Create a record",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "9mou2sM5EFARUmX2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Create a record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "268b1e1c-d53b-4839-8eff-334bd9a350b9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "01fb50f2fdd2512502188426081e32715c9c81c196d679ddcd61ec0ad5e67e65"
+  },
+  "nodeGroups": [],
+  "id": "uXFIepoK1pkr2Q5M",
+  "tags": []
+}
