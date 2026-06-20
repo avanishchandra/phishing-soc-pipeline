@@ -16,7 +16,7 @@ As phishing attacks become more sophisticated, manual triage by SOC analysts is 
 
 ## **🏗️ System Architecture**
 
-**\[Insert Image Here: images/workflow-architecture.png\]**
+![System Architecture](images/workflow-architecture.png)
 
 *Figure 1: Complete n8n orchestration pipeline from file ingestion to Airtable output.*
 
@@ -31,12 +31,12 @@ As phishing attacks become more sophisticated, manual triage by SOC analysts is 
 
 ### **Phase 1: Data Ingestion & Normalization**
 
-The pipeline begins by securely accessing local storage to ingest raw email dumps.
+The pipeline begins by securely accessing local storage to ingest raw email dumps sourced from the [Kaggle Phishing Email Dataset](https://www.kaggle.com/datasets/naserabdullahalam/phishing-email-dataset).
 
 * **Module 1A (File Access):** Uses n8n's Read/Write Files from Disk node mapped to a local Docker volume (/home/node/.n8n-files) to ingest a 107MB CSV file containing over 82,000 raw phishing and benign emails.  
 * **Module 1B (Data Extraction):** Utilizes the Extract from File node to parse the CSV format. To manage memory and avoid pipeline crashes, testing logic was implemented to process batches sequentially rather than overloading the runtime environment.
 
-**\[Insert Image Here: images/phase1-extraction.png\]**
+![Phase 1 Data Extraction](images/phase1-extraction.png)
 
 ### **Phase 2: IoC (Indicator of Compromise) Extraction**
 
@@ -45,7 +45,7 @@ Raw email bodies are messy and contain unstructured data. Before sending data to
 * **Module 2A (Regex Processing):** A custom JavaScript Code node processes each email item dynamically (Run Once for Each Item). It applies Regular Expressions (/https?:\\/\\/\[^\\s\<\>"\]+|www\\.\[^\\s\<\>"\]+/g) to locate all URLs embedded in the text.  
 * **Module 2B (Sanitization):** The script strips trailing punctuation \[.,;:()\\\[\\\]{}\]+$ from the URLs to ensure clean link formatting, removes duplicates using a JavaScript Set, and counts the total number of unique links to generate an ioc\_count metric.
 
-**\[Insert Image Here: images/phase2-ioc-extraction.png\]**
+![Phase 2 IoC Extraction](images/phase2-ioc-extraction.png)
 
 ### **Phase 3: AI Cognitive Layer & Parsing**
 
@@ -59,7 +59,7 @@ This phase replaces the manual review process. It uses an advanced LLM chain to 
 
 * **Module 3C (Output Parsing):** Because LLMs natively output single blocks of text, a secondary JavaScript node uses regex capture groups (e.g., llmResponse.match(/ASSESSMENT:\\s\*(.\*)/i)) to slice the AI's response into discrete JSON keys (llm\_assessment, llm\_tactics, risk\_score) while bridging the original sender/subject data from Phase 2\.
 
-**\[Insert Image Here: images/phase3-llm-chain.png\]**
+![Phase 3 AI Cognitive Layer](images/phase3-llm-chain.png)
 
 ### **Phase 4: SOC Dashboard Integration**
 
@@ -68,7 +68,7 @@ The final JSON payload is mapped and routed to a live database for the security 
 * **Module 4A (API Authentication):** Connects to Airtable using a scoped Personal Access Token (PAT).  
 * **Module 4B (Schema Mapping):** The Airtable node is configured with a Create Record operation. Dynamic expressions (e.g., {{ $json.risk\_score }}) map the parsed JSON outputs to their respective Airtable columns, seamlessly translating the raw data into a structured UI with color-coded risk tags.
 
-**\[Insert Image Here: images/phase4-airtable-dashboard.png\]**
+![Phase 4 SOC Dashboard](images/phase4-airtable-dashboard.png)
 
 *Figure 2: The automated SOC dashboard populating in real-time.*
 
